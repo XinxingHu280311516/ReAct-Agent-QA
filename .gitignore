@@ -1,0 +1,19 @@
+# 环境变量与密钥（绝对不能提交）
+.env
+.env.*
+!.env.example
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# IDE 配置
+.idea/
+.vscode/
+
+# 日志与系统文件
+*.log
+.DS_Store

@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧠</text></svg>" />
+<title>ReAct 智能体 · 推理可视化</title>
+<style>
+  /* ============ 设计令牌 ============ */
+  :root {
+    --primary-1: #6366F1;
+    --primary-2: #8B5CF6;
+    --primary-3: #22D3EE;
+    --bg-1: #0B1020;
+    --bg-2: #111827;
+    --bg-3: #1E293B;
+    --text-1: #F9FAFB;
+    --text-2: #C7D2FE;
+    --text-3: #94A3B8;
+    --ok: #34D399;
+    --warn: #FBBF24;
+    --err: #F87171;
+    --info: #60A5FA;
+    --radius: 16px;
+    --font: "PingFang SC", "Noto Sans", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: var(--font);
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--text-1);
+    background:
+      radial-gradient(900px 500px at 12% -10%, rgba(99,102,241,.28), transparent 60%),
+      radial-gradient(800px 480px at 88% 6%, rgba(34,211,238,.20), transparent 58%),
+      radial-gradient(700px 520px at 50% 108%, rgba(139,92,246,.22), transparent 60%),
+      linear-gradient(160deg, var(--bg-1), var(--bg-2) 55%, #0A0F1E);
+    background-attachment: fixed;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+
+  /* 背景噪点/网格增强科技感 */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(148,163,184,.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(148,163,184,.05) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 78%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app { position: relative; z-index: 1; display: flex; flex-direction: column; height: 100vh; }
+
+  /* ============ 顶部导航栏 ============ */
+  header.topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 24px;
+    background: rgba(17, 24, 39, .55);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border-bottom: 1px solid rgba(148, 163, 184, .14);
+  }
+
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .logo {
+    width: 40px; height: 40px; border-radius: 12px;
+    display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--primary-1), var(--primary-2) 55%, var(--primary-3));
+    box-shadow: 0 8px 26px rgba(99, 102, 241, .45);
+    font-size: 20px;
+  }
+  .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: .4px; }
+  .brand .sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+
+  .status {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 12px; border-radius: 999px;
+    background: rgba(52, 211, 153, .10);
+    border: 1px solid rgba(52, 211, 153, .35);
+    color: var(--ok); font-size: 12px;
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: pulse 1.8s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.82); } }
+
+  .spacer { flex: 1; }
+
+  .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .badge {
+    font-size: 12px; padding: 5px 11px; border-radius: 999px;
+    color: var(--text-2);
+    background: rgba(99, 102, 241, .12);
+    border: 1px solid rgba(99, 102, 241, .32);
+    white-space: nowrap;
+  }
+  .badge.tool { color: var(--info); background: rgba(96,165,250,.12); border-color: rgba(96,165,250,.32); }
+
+  .btn-clear {
+    cursor: pointer; font-family: var(--font); font-size: 13px;
+    color: var(--text-2); padding: 8px 15px; border-radius: 10px;
+    background: rgba(148, 163, 184, .10);
+    border: 1px solid rgba(148, 163, 184, .22);
+    transition: all .22s ease;
+  }
+  .btn-clear:hover { background: rgba(248, 113, 113, .16); border-color: rgba(248,113,113,.45); color: #FCA5A5; transform: translateY(-1px); }
+
+  /* ============ 对话区 ============ */
+  .chat {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 26px 24px 18px;
+    scroll-behavior: smooth;
+  }
+  .chat::-webkit-scrollbar { width: 9px; }
+  .chat::-webkit-scrollbar-thumb { background: rgba(148,163,184,.22); border-radius: 10px; }
+  .chat::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,.4); }
+
+  .stream { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+  /* 欢迎空状态 */
+  .welcome { text-align: center; padding: 8vh 12px 0; animation: fadeUp .6s ease; }
+  .orb {
+    width: 110px; height: 110px; margin: 0 auto 22px; border-radius: 50%;
+    background: conic-gradient(from 180deg, var(--primary-1), var(--primary-3), var(--primary-2), var(--primary-1));
+    filter: blur(.4px);
+    box-shadow: 0 0 70px rgba(99, 102, 241, .55), inset 0 0 40px rgba(255,255,255,.18);
+    animation: float 5s ease-in-out infinite;
+  }
+  @keyframes float { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-14px) rotate(8deg); } }
+  .welcome h2 { font-size: 24px; font-weight: 700; margin-bottom: 10px;
+    background: linear-gradient(90deg, var(--text-1), var(--text-2), var(--primary-3));
+    -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+  .welcome p { color: var(--text-3); font-size: 14px; line-height: 1.8; }
+  .examples { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 26px; }
+  .chip {
+    cursor: pointer; padding: 11px 18px; border-radius: 999px; font-size: 13px; color: var(--text-2);
+    background: rgba(30, 41, 59, .7);
+    border: 1px solid rgba(139, 92, 246, .34);
+    transition: all .22s ease;
+  }
+  .chip:hover { transform: translateY(-2px); border-color: var(--primary-3); box-shadow: 0 10px 26px rgba(34,211,238,.25); color: #fff; }
+
+  /* 用户气泡 */
+  .msg-user { display: flex; justify-content: flex-end; animation: fadeUp .38s ease; }
+  .bubble-user {
+    max-width: 74%;
+    padding: 13px 18px;
+    border-radius: 18px 18px 4px 18px;
+    background: linear-gradient(135deg, var(--primary-1), var(--primary-2));
+    box-shadow: 0 10px 26px rgba(99, 102, 241, .35);
+    font-size: 14px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+  }
+
+  /* 推理步骤卡片 */
+  .step-card {
+    position: relative;
+    max-width: 86%;
+    padding: 15px 17px 15px 20px;
+    border-radius: var(--radius);
+    background: rgba(30, 41, 59, .62);
+    border: 1px solid rgba(148, 163, 184, .16);
+    backdrop-filter: blur(14px);
+    overflow: hidden;
+    animation: fadeUp .42s cubic-bezier(.22,.9,.3,1);
+  }
+  .step-card::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+    background: linear-gradient(180deg, var(--primary-1), var(--primary-3));
+  }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+
+  .step-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .step-badge {
+    font-size: 12px; font-weight: 600; padding: 4px 11px; border-radius: 999px;
+    color: #fff; background: linear-gradient(135deg, var(--primary-1), var(--primary-2));
+    box-shadow: 0 4px 14px rgba(139, 92, 246, .4);
+  }
+  .step-status { font-size: 12px; color: var(--text-3); }
+
+  .row { display: flex; gap: 11px; padding: 9px 0; border-top: 1px dashed rgba(148,163,184,.16); }
+  .row:first-of-type { border-top: none; padding-top: 2px; }
+  .row-icon {
+    flex: 0 0 26px; height: 26px; border-radius: 9px; display: grid; place-items: center;
+    font-size: 14px; background: rgba(148,163,184,.12);
+  }
+  .row.thought .row-icon { background: rgba(139, 92, 246, .18); }
+  .row.action  .row-icon { background: rgba(96, 165, 250, .18); }
+  .row.obs     .row-icon { background: rgba(52, 211, 153, .18); }
+  .row-body { flex: 1; min-width: 0; }
+  .row-label { font-size: 11px; letter-spacing: 1.2px; color: var(--text-3); text-transform: uppercase; margin-bottom: 4px; }
+  .row-text { font-size: 13.5px; line-height: 1.72; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+  .row.thought .row-text { color: #DDD6FE; }
+  .tag-action {
+    display: inline-block; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
+    padding: 2px 9px; border-radius: 7px; margin-right: 6px;
+    color: var(--info); background: rgba(96,165,250,.14); border: 1px solid rgba(96,165,250,.3);
+  }
+  .tag-arg { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: var(--warn); }
+  .obs-text { color: #A7F3D0; }
+
+  /* 最终答案卡片 */
+  .final-card {
+    position: relative; max-width: 92%; padding: 18px 20px; border-radius: var(--radius);
+    background: linear-gradient(135deg, rgba(99,102,241,.16), rgba(34,211,238,.12));
+    border: 1px solid transparent;
+    background-clip: padding-box;
+    animation: fadeUp .5s ease;
+  }
+  .final-card::after {
+    content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px;
+    background: linear-gradient(135deg, var(--primary-1), var(--primary-3), var(--primary-2));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+    pointer-events: none;
+  }
+  .final-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .final-flag {
+    font-size: 12px; font-weight: 700; padding: 5px 12px; border-radius: 999px; color: #06121F;
+    background: linear-gradient(135deg, var(--primary-3), var(--ok));
+    box-shadow: 0 4px 16px rgba(52,211,153,.4);
+  }
+  .final-text { font-size: 15px; line-height: 1.85; color: var(--text-1); white-space: pre-wrap; word-break: break-word; }
+  .btn-copy {
+    margin-left: auto; cursor: pointer; font-family: var(--font);
+    font-size: 12px; padding: 6px 13px; border-radius: 9px;
+    color: var(--text-2); background: rgba(148,163,184,.12); border: 1px solid rgba(148,163,184,.25);
+    transition: all .2s ease;
+  }
+  .btn-copy:hover { color: #fff; border-color: var(--primary-3); box-shadow: 0 0 16px rgba(34,211,238,.35); }
+
+  /* 提示卡片（错误/警告） */
+  .note-card {
+    max-width: 86%; display: flex; gap: 11px; align-items: flex-start;
+    padding: 13px 16px; border-radius: 14px; font-size: 13.5px; line-height: 1.7;
+    animation: fadeUp .4s ease;
+  }
+  .note-card.error { color: #FECACA; background: rgba(248,113,113,.12); border: 1px solid rgba(248,113,113,.35); }
+  .note-card.warn  { color: #FDE68A; background: rgba(251,191,36,.10); border: 1px solid rgba(251,191,36,.32); }
+
+  /* 加载点 */
+  .loading { display: flex; gap: 6px; align-items: center; padding: 8px 4px 2px; }
+  .loading i {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--primary-3);
+    box-shadow: 0 0 12px rgba(34,211,238,.8); animation: bounce 1.2s infinite;
+  }
+  .loading i:nth-child(2) { animation-delay: .18s; }
+  .loading i:nth-child(3) { animation-delay: .36s; }
+  @keyframes bounce { 0%,100% { transform: translateY(0); opacity: .5; } 50% { transform: translateY(-7px); opacity: 1; } }
+  .loading span { margin-left: 6px; font-size: 12.5px; color: var(--text-3); }
+
+  /* ============ 底部输入栏 ============ */
+  footer.composer {
+    flex: 0 0 auto;
+    padding: 14px 24px 20px;
+    background: linear-gradient(180deg, transparent, rgba(11,16,32,.85) 40%);
+  }
+  .composer-inner {
+    max-width: 900px; margin: 0 auto;
+    display: flex; align-items: flex-end; gap: 12px;
+    padding: 10px 10px 10px 18px;
+    border-radius: 20px;
+    background: rgba(17, 24, 39, .78);
+    border: 1px solid rgba(148, 163, 184, .2);
+    backdrop-filter: blur(18px);
+    transition: border-color .25s ease, box-shadow .25s ease;
+  }
+  .composer-inner:focus-within {
+    border-color: rgba(34, 211, 238, .55);
+    box-shadow: 0 0 0 4px rgba(34,211,238,.10), 0 14px 40px rgba(34,211,238,.16);
+  }
+  #question {
+    flex: 1; resize: none; border: none; outline: none; background: transparent;
+    color: var(--text-1); font-family: var(--font); font-size: 14px; line-height: 1.6;
+    max-height: 160px; min-height: 26px; padding: 7px 0;
+  }
+  #question::placeholder { color: #64748B; }
+
+  .btn-send {
+    flex: 0 0 auto; cursor: pointer; border: none; font-family: var(--font);
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 22px; border-radius: 14px;
+    font-size: 14px; font-weight: 600; color: #fff;
+    background: linear-gradient(135deg, var(--primary-1), var(--primary-2));
+    box-shadow: 0 10px 26px rgba(99,102,241,.45);
+    transition: all .22s ease;
+  }
+  .btn-send:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 14px 34px rgba(139,92,246,.6); }
+  .btn-send:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
+  .btn-send .spinner {
+    width: 15px; height: 15px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.35); border-top-color: #fff;
+    animation: spin .8s linear infinite; display: none;
+  }
+  .btn-send.loading .spinner { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .hint { max-width: 900px; margin: 9px auto 0; text-align: center; font-size: 12px; color: #64748B; }
+  .hint kbd {
+    font-family: var(--font); padding: 1px 6px; border-radius: 5px;
+    background: rgba(148,163,184,.14); border: 1px solid rgba(148,163,184,.25); color: var(--text-2);
+  }
+
+  /* ============ 响应式 ============ */
+  @media (max-width: 720px) {
+    header.topbar { padding: 12px 14px; flex-wrap: wrap; }
+    .brand h1 { font-size: 17px; }
+    .badges { display: none; }
+    .chat { padding: 18px 13px 12px; }
+    .bubble-user, .step-card, .final-card, .note-card { max-width: 100%; }
+    footer.composer { padding: 10px 13px 16px; }
+    .btn-send span.txt { display: none; }
+    .btn-send { padding: 12px 15px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 顶部导航栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">🧠</div>
+      <div>
+        <h1>ReAct 智能体</h1>
+        <div class="sub">思考 · 行动 · 观察 · 推理可视化</div>
+      </div>
+    </div>
+    <div class="status"><span class="dot"></span><span id="statusText">服务就绪</span></div>
+    <div class="spacer"></div>
+    <div class="badges" id="badges">
+      <span class="badge" id="modelBadge">模型加载中…</span>
+    </div>
+    <button class="btn-clear" id="btnClear">清空对话</button>
+  </header>
+
+  <!-- 对话区 -->
+  <main class="chat" id="chat">
+    <div class="stream" id="stream">
+      <div class="welcome" id="welcome">
+        <div class="orb"></div>
+        <h2>你好，我是 ReAct 智能体</h2>
+        <p>输入你的问题，我会一步步「思考 → 调用工具 → 观察结果」，<br />并把完整推理过程实时展示给你。</p>
+        <div class="examples">
+          <div class="chip">现在是几月？</div>
+          <div class="chip">9月有哪些节假日？</div>
+          <div class="chip">北京今天天气怎么样？</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 底部输入栏 -->
+  <footer class="composer">
+    <div class="composer-inner">
+      <textarea id="question" rows="1" placeholder="请输入你的问题，例如：9月有哪些节假日？"></textarea>
+      <button class="btn-send" id="btnSend">
+        <span class="spinner"></span>
+        <span class="txt">发送</span>
+      </button>
+    </div>
+    <div class="hint"><kbd>Enter</kbd> 发送 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const API = "/api/react";
+  const HEALTH = "/api/health";
+
+  const $stream = document.getElementById("stream");
+  let $welcome = document.getElementById("welcome");
+  const $chat = document.getElementById("chat");
+  const $input = document.getElementById("question");
+  const $send = document.getElementById("btnSend");
+  const $clear = document.getElementById("btnClear");
+  const $modelBadge = document.getElementById("modelBadge");
+  const $badges = document.getElementById("badges");
+  const $statusText = document.getElementById("statusText");
+
+  let sending = false;
+  let stepCards = {};      // 轮次 -> 该轮卡片 DOM
+  let loadingEl = null;    // 当前运行中的加载提示
+
+  /* ---------------- 工具函数 ---------------- */
+  function scrollToBottom() {
+    $chat.scrollTop = $chat.scrollHeight;
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function removeWelcome() {
+    if ($welcome && $welcome.parentNode) $welcome.parentNode.removeChild($welcome);
+    $welcome = null;
+  }
+
+  function showLoading(label) {
+    removeLoading();
+    loadingEl = el("div", "loading");
+    loadingEl.appendChild(el("i"));
+    loadingEl.appendChild(el("i"));
+    loadingEl.appendChild(el("i"));
+    loadingEl.appendChild(el("span", null, label || "智能体思考中…"));
+    $stream.appendChild(loadingEl);
+    scrollToBottom();
+  }
+
+  function removeLoading() {
+    if (loadingEl && loadingEl.parentNode) loadingEl.parentNode.removeChild(loadingEl);
+    loadingEl = null;
+  }
+
+  function setSending(v) {
+    sending = v;
+    $send.disabled = v;
+    $send.classList.toggle("loading", v);
+  }
+
+  /* ---------------- 渲染：用户消息 ---------------- */
+  function renderUser(text) {
+    removeWelcome();
+    const wrap = el("div", "msg-user");
+    wrap.appendChild(el("div", "bubble-user", text));
+    $stream.appendChild(wrap);
+    scrollToBottom();
+  }
+
+  /* ---------------- 渲染：推理步骤 ---------------- */
+  function renderStep(ev) {
+    removeLoading();
+    const card = el("div", "step-card");
+
+    const head = el("div", "step-head");
+    head.appendChild(el("span", "step-badge", "第 " + ev.step + " 轮"));
+    head.appendChild(el("span", "step-status", "推理中…"));
+    card.appendChild(head);
+
+    // 思考
+    const tRow = el("div", "row thought");
+    tRow.appendChild(el("div", "row-icon", "💭"));
+    const tBody = el("div", "row-body");
+    tBody.appendChild(el("div", "row-label", "思考 Thought"));
+    tBody.appendChild(el("div", "row-text", ev.thought || "—"));
+    tRow.appendChild(tBody);
+    card.appendChild(tRow);
+
+    // 行动
+    const aRow = el("div", "row action");
+    aRow.appendChild(el("div", "row-icon", "⚡"));
+    const aBody = el("div", "row-body");
+    aBody.appendChild(el("div", "row-label", "行动 Action"));
+    const aText = el("div", "row-text");
+    const tag = el("span", "tag-action", ev.action || "-");
+    aText.appendChild(tag);
+    if (ev.action_output !== undefined && ev.action_output !== null && ev.action_output !== "") {
+      const arg = String(typeof ev.action_output === "object"
+        ? JSON.stringify(ev.action_output, null, 0) : ev.action_output);
+      aText.appendChild(el("span", "tag-arg", "参数：" + arg));
+    }
+    aBody.appendChild(aText);
+    aRow.appendChild(aBody);
+    card.appendChild(aRow);
+
+    $stream.appendChild(card);
+    stepCards[ev.step] = card;
+    scrollToBottom();
+  }
+
+  /* ---------------- 渲染：观察结果 ---------------- */
+  function renderObservation(ev) {
+    const card = stepCards[ev.step];
+    if (!card) return;
+    const status = card.querySelector(".step-status");
+    if (status) status.textContent = "已完成观察";
+
+    const oRow = el("div", "row obs");
+    oRow.appendChild(el("div", "row-icon", "🔍"));
+    const oBody = el("div", "row-body");
+    oBody.appendChild(el("div", "row-label", "观察 Observation · " + (ev.tool || "")));
+    oBody.appendChild(el("div", "row-text obs-text", ev.observation || "—"));
+    oRow.appendChild(oBody);
+    card.appendChild(oRow);
+    scrollToBottom();
+  }
+
+  /* ---------------- 渲染：最终答案 ---------------- */
+  function renderFinal(answer) {
+    removeLoading();
+    const card = el("div", "final-card");
+    const head = el("div", "final-head");
+    head.appendChild(el("span", "final-flag", "最终答案"));
+    const btn = el("button", "btn-copy", "复制");
+    btn.addEventListener("click", function () {
+      const done = function () { btn.textContent = "已复制 ✓"; setTimeout(function () { btn.textContent = "复制"; }, 1600); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(answer).then(done).catch(done);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = answer; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta); done();
+      }
+    });
+    head.appendChild(btn);
+    card.appendChild(head);
+    card.appendChild(el("div", "final-text", answer));
+    $stream.appendChild(card);
+    scrollToBottom();
+  }
+
+  /* ---------------- 渲染：提示 ---------------- */
+  function renderNote(message, level) {
+    removeLoading();
+    const card = el("div", "note-card " + (level === "error" ? "error" : "warn"));
+    card.appendChild(el("span", null, level === "error" ? "⚠️" : "ℹ️"));
+    card.appendChild(el("span", null, message));
+    $stream.appendChild(card);
+    scrollToBottom();
+  }
+
+  /* ---------------- SSE 解析 ---------------- */
+  function handleEvent(ev) {
+    switch (ev.type) {
+      case "step":        renderStep(ev); break;
+      case "observation": renderObservation(ev); break;
+      case "final":       renderFinal(ev.answer); break;
+      case "error":       renderNote(ev.message, "error"); break;
+      default: break;
+    }
+  }
+
+  async function streamReact(question) {
+    const resp = await fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: question, max_step: 5 })
+    });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    if (!resp.body) throw new Error("当前浏览器不支持流式响应");
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+    let gotFinal = false;
+
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+
+      // 以空行分隔 SSE 帧
+      let idx;
+      while ((idx = buffer.indexOf("\n\n")) !== -1) {
+        const raw = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        for (const line of raw.split("\n")) {
+          if (!line.startsWith("data:")) continue; // 忽略 event: / 注释行
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "{}") continue;
+          let ev;
+          try { ev = JSON.parse(payload); } catch (e) { continue; }
+          if (ev.type === "final") gotFinal = true;
+          handleEvent(ev);
+        }
+      }
+    }
+    return gotFinal;
+  }
+
+  /* ---------------- 发送逻辑 ---------------- */
+  async function send() {
+    const question = $input.value.trim();
+    if (!question || sending) return;
+
+    $input.value = "";
+    $input.style.height = "auto";
+    renderUser(question);
+    setSending(true);
+    stepCards = {};
+    $statusText.textContent = "推理中…";
+    showLoading("智能体思考中…");
+
+    try {
+      await streamReact(question);
+      $statusText.textContent = "服务就绪";
+    } catch (err) {
+      removeLoading();
+      renderNote("请求失败：" + (err && err.message ? err.message : err) + "，请确认后端服务已启动。", "error");
+      $statusText.textContent = "连接异常";
+    } finally {
+      removeLoading();
+      setSending(false);
+      $input.focus();
+    }
+  }
+
+  /* ---------------- 事件绑定 ---------------- */
+  $send.addEventListener("click", send);
+
+  $input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  });
+
+  $input.addEventListener("input", function () {
+    $input.style.height = "auto";
+    $input.style.height = Math.min($input.scrollHeight, 160) + "px";
+  });
+
+  $clear.addEventListener("click", function () {
+    $stream.innerHTML = "";
+    stepCards = {};
+    const welcome = el("div", "welcome");
+    welcome.innerHTML =
+      '<div class="orb"></div>' +
+      "<h2>你好，我是 ReAct 智能体</h2>" +
+      "<p>输入你的问题，我会一步步「思考 → 调用工具 → 观察结果」，<br />并把完整推理过程实时展示给你。</p>" +
+      '<div class="examples">' +
+      '<div class="chip">现在是几月？</div>' +
+      '<div class="chip">9月有哪些节假日？</div>' +
+      '<div class="chip">北京今天天气怎么样？</div>' +
+      "</div>";
+    $stream.appendChild(welcome);
+    bindChips(welcome);
+    $input.focus();
+  });
+
+  function bindChips(scope) {
+    scope.querySelectorAll(".chip").forEach(function (chip) {
+      chip.addEventListener("click", function () {
+        $input.value = chip.textContent;
+        send();
+      });
+    });
+  }
+  bindChips($welcome);
+
+  /* ---------------- 健康检查：填充徽标 ---------------- */
+  fetch(HEALTH)
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      $modelBadge.textContent = "模型 " + (data.model || "-");
+      (data.tools || []).forEach(function (t) {
+        const b = el("span", "badge tool", "🛠 " + t);
+        $badges.appendChild(b);
+      });
+    })
+    .catch(function () {
+      $modelBadge.textContent = "模型信息不可用";
+      $statusText.textContent = "服务未连接";
+    });
+
+  $input.focus();
+})();
+</script>
+</body>
+</html>
